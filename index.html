@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1688df">
+  <title>西鉄バス停データベース</title>
+  <link rel="preconnect" href="https://unpkg.com">
+  <link rel="preconnect" href="https://raw.githubusercontent.com">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+  <style>
+    :root {
+      --blue:#1688df; --blue-dark:#0872c5; --blue-pale:#eaf5ff;
+      --ink:#183247; --muted:#718394; --line:#dce8f1; --surface:#fff;
+      --bg:#f3f8fc; --green:#16a36a; --orange:#ef922d;
+      font-family: -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans JP",sans-serif;
+    }
+    * { box-sizing:border-box; }
+    html,body { margin:0; height:100%; color:var(--ink); background:var(--bg); }
+    body { overflow:hidden; }
+    button,input { font:inherit; }
+    button { cursor:pointer; }
+    .app { height:100%; display:flex; flex-direction:column; }
+    .topbar {
+      min-height:64px; display:flex; align-items:center; gap:14px; padding:10px 20px;
+      background:linear-gradient(110deg,#087bd0,#25a1ed); color:white; box-shadow:0 2px 12px #0a5b9926; z-index:1000;
+    }
+    .brand-mark { width:40px;height:40px;border-radius:13px;background:#ffffff25;display:grid;place-items:center;font-size:23px; }
+    .brand h1 { font-size:18px; margin:0; letter-spacing:.02em; }
+    .brand p { margin:3px 0 0; font-size:11px; opacity:.85; }
+    .top-count { margin-left:auto; font-size:12px; background:#ffffff24; padding:7px 11px; border-radius:99px; white-space:nowrap; }
+    .workspace { flex:1; min-height:0; display:grid; grid-template-columns:minmax(330px,390px) 1fr; }
+    .sidebar { min-height:0; background:white; border-right:1px solid var(--line); display:flex; flex-direction:column; z-index:500; }
+    .search-area { padding:15px; border-bottom:1px solid var(--line); }
+    .search-box { display:flex; align-items:center; gap:9px; border:1px solid #cbddea; border-radius:12px; padding:0 12px; background:#fbfdff; }
+    .search-box:focus-within { border-color:var(--blue); box-shadow:0 0 0 3px #1688df18; }
+    .search-box span { color:var(--blue); font-size:18px; }
+    .search-box input { width:100%; height:44px; border:0; outline:0; background:transparent; color:var(--ink); font-size:14px; }
+    .filters { display:flex; flex-wrap:wrap; gap:7px; margin-top:12px; }
+    .filter { border:1px solid var(--line); color:#506779; background:white; padding:7px 10px; border-radius:99px; font-size:11px; }
+    .filter.active { color:#0872c5; background:var(--blue-pale); border-color:#9ed1f7; font-weight:700; }
+    .result-head { display:flex; justify-content:space-between; align-items:center; padding:12px 16px 8px; font-size:12px; color:var(--muted); }
+    .result-list { overflow:auto; flex:1; overscroll-behavior:contain; }
+    .result-item { width:100%; border:0; border-bottom:1px solid #edf2f6; background:white; text-align:left; padding:12px 16px; display:flex; gap:11px; align-items:center; }
+    .result-item:hover,.result-item.selected { background:#f0f8ff; }
+    .result-pin { width:34px;height:34px;flex:none;border-radius:11px;background:var(--blue-pale);display:grid;place-items:center;color:var(--blue);font-size:16px; }
+    .result-main { min-width:0; flex:1; }
+    .result-name { font-weight:700; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .result-sub { color:var(--muted); font-size:11px; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .chips { display:flex; gap:5px; flex-wrap:wrap; margin-top:5px; }
+    .chip { display:inline-block; font-size:10px; border-radius:5px; padding:3px 6px; background:#edf4fa; color:#597184; }
+    .chip.route { background:#e7f3ff;color:#0872c5; }
+    .chip.highway { background:#fff1e3;color:#b7650d; }
+    .chip.community { background:#e6f7ef;color:#138052; }
+    .map-wrap { position:relative; min-width:0; min-height:0; }
+    #map { width:100%;height:100%; background:#e9f2f7; }
+    .map-note { position:absolute; left:12px; bottom:15px; z-index:400; background:#ffffffed; border:1px solid var(--line); border-radius:10px; padding:8px 10px; font-size:10px; color:#607789; box-shadow:0 2px 10px #173b5518; }
+    .legend-dot { display:inline-block; width:8px;height:8px;border-radius:50%;margin:0 4px 0 8px; }
+    .legend-dot:first-child { margin-left:0; }
+    .detail {
+      position:absolute; z-index:800; right:16px; top:16px; bottom:16px; width:min(390px,calc(100% - 32px));
+      background:white; border:1px solid #d7e6f1; border-radius:17px; box-shadow:0 8px 32px #163c5926;
+      display:none; flex-direction:column; overflow:hidden;
+    }
+    .detail.open { display:flex; }
+    .detail-head { padding:17px 18px 13px; border-bottom:1px solid var(--line); background:linear-gradient(135deg,#f4faff,#fff); }
+    .detail-top { display:flex; align-items:center; gap:8px; }
+    .detail-title { font-size:19px; font-weight:800; line-height:1.35; margin:9px 0 4px; overflow-wrap:anywhere; }
+    .detail-kana { color:var(--muted); font-size:12px; }
+    .close-detail { margin-left:auto; border:0; background:#eaf3fa; color:#527087; width:32px;height:32px;border-radius:50%;font-size:19px; }
+    .detail-body { overflow:auto; padding:15px 18px 22px; }
+    .section-title { font-size:12px; font-weight:800; color:#577286; margin:3px 0 10px; }
+    .data-grid { display:grid; grid-template-columns:105px 1fr; gap:9px 10px; font-size:12px; margin-bottom:18px; }
+    .data-label { color:var(--muted); }
+    .data-value { overflow-wrap:anywhere; font-weight:600; }
+    .coord { font-variant-numeric:tabular-nums; }
+    .external { color:#0878ca; text-decoration:none; }
+    .external:hover { text-decoration:underline; }
+    .approach-box { border:1px solid #d8eaf8; border-radius:13px; overflow:hidden; background:#fbfdff; }
+    .approach-head { padding:11px 12px; display:flex; align-items:center; justify-content:space-between; background:#eef7ff; }
+    .approach-head strong { font-size:13px; }
+    .refresh { border:1px solid #a8d4f4; color:#0872c5; background:white; border-radius:8px; padding:7px 10px; font-size:11px; font-weight:700; }
+    .refresh:disabled { opacity:.55; cursor:wait; }
+    .approach-content { padding:12px; font-size:12px; line-height:1.65; }
+    .approach-status { color:var(--muted); }
+    .bus-card { padding:10px 0; border-bottom:1px solid #e6eef4; }
+    .bus-card:last-child { border-bottom:0; }
+    .bus-route { font-weight:800; font-size:14px; color:#126fb2; }
+    .bus-dest { font-size:14px; font-weight:700; margin-top:3px; }
+    .bus-time { color:#0872c5; font-size:19px; font-weight:800; margin-top:6px; font-variant-numeric:tabular-nums; }
+    .bus-notice { color:#536d80; margin-top:4px; }
+    .empty { padding:28px 16px; text-align:center; color:var(--muted); font-size:12px; }
+    .loading { padding:20px 10px; text-align:center; color:#58758b; }
+    .error { color:#b42318; background:#fff1f0; border-radius:9px; padding:10px; }
+    .map-marker { width:15px;height:15px;border:2px solid white;border-radius:50%;box-shadow:0 1px 5px #14364c88; }
+    .map-marker.route { background:#1688df; }
+    .map-marker.highway { background:#ef922d; }
+    .map-marker.community { background:#16a36a; }
+    .footer-note { padding:8px 14px; font-size:10px; color:#8295a4; border-top:1px solid var(--line); }
+    @media (max-width:760px) {
+      .topbar { min-height:56px; padding:8px 13px; }
+      .brand-mark { width:35px;height:35px; }
+      .brand h1 { font-size:16px; }
+      .top-count { font-size:10px; padding:6px 8px; }
+      .workspace { display:block; position:relative; }
+      .sidebar { position:absolute; z-index:450; top:10px; left:10px; right:10px; height:auto; max-height:44%; border:1px solid #d7e6f1; border-radius:14px; box-shadow:0 3px 16px #163c5918; }
+      .search-area { padding:9px 10px; }
+      .search-box input { height:38px; }
+      .filters { margin-top:7px; gap:5px; }
+      .filter { padding:6px 8px; font-size:10px; }
+      .result-head { padding:7px 11px 4px; }
+      .result-list { max-height:160px; }
+      .result-item { padding:8px 11px; }
+      .result-pin { width:29px;height:29px; }
+      .map-wrap { position:absolute; inset:0; }
+      .map-note { bottom:12px; left:9px; font-size:9px; }
+      .detail { top:auto; left:0; right:0; bottom:0; width:100%; max-height:76%; border-radius:19px 19px 0 0; border-bottom:0; }
+      .detail-head { padding:12px 16px 10px; }
+      .detail-body { padding:12px 16px calc(18px + env(safe-area-inset-bottom)); }
+      .detail-title { font-size:18px; margin:6px 0 3px; }
+      .close-detail { width:30px;height:30px; }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand-mark">🚌</div>
+    <div class="brand">
+      <h1>西鉄バス停データベース</h1>
+      <p>標柱検索・位置確認・接近情報</p>
+    </div>
+    <div class="top-count" id="topCount">データ読込中…</div>
+  </header>
+  <main class="workspace">
+    <aside class="sidebar">
+      <div class="search-area">
+        <label class="search-box">
+          <span>⌕</span>
+          <input id="searchInput" type="search" placeholder="停留所名・読み・住所・コードで検索" autocomplete="off">
+        </label>
+        <div class="filters">
+          <button class="filter active" data-filter="type1">路線バス</button>
+          <button class="filter active" data-filter="type3">高速バス</button>
+          <button class="filter active" data-filter="community">コミュニティ</button>
+          <button class="filter active" data-filter="all">すべて表示</button>
+        </div>
+      </div>
+      <div class="result-head"><span>停留所・標柱一覧</span><span id="resultCount">0件</span></div>
+      <div class="result-list" id="resultList"><div class="empty">CSVデータを読み込んでいます。</div></div>
+      <div class="footer-note">地図上の標柱を選択すると詳細と接近情報を表示します。</div>
+    </aside>
+    <section class="map-wrap">
+      <div id="map"></div>
+      <div class="map-note">
+        <span class="legend-dot" style="background:#1688df"></span>路線
+        <span class="legend-dot" style="background:#ef922d"></span>高速
+        <span class="legend-dot" style="background:#16a36a"></span>コミュニティ
+      </div>
+    </section>
+    <section class="detail" id="detailPanel" aria-live="polite">
+      <div class="detail-head">
+        <div class="detail-top">
+          <span id="detailType" class="chip route">路線バス</span>
+          <span id="detailCommunity" class="chip">通常停留所</span>
+          <button class="close-detail" id="closeDetail" aria-label="閉じる">×</button>
+        </div>
+        <div class="detail-title" id="detailName">停留所名</div>
+        <div class="detail-kana" id="detailKana"></div>
+      </div>
+      <div class="detail-body">
+        <div class="section-title">標柱データ</div>
+        <div class="data-grid" id="detailData"></div>
+        <div class="section-title">バス接近情報</div>
+        <div class="approach-box">
+          <div class="approach-head">
+            <strong>接近・通過予定</strong>
+            <button class="refresh" id="refreshApproach">↻ 更新</button>
+          </div>
+          <div class="approach-content" id="approachContent"><div class="approach-status">取得準備中…</div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  // 公開後に、作成したCloudflare WorkerのURLへ変更してください。
+  // 例：https://nnr-busstop-proxy.YOUR-SUBDOMAIN.workers.dev/api/approach
+  const WORKER_API = "https://nishitetsu-api.sakuraps1134.workers.dev/api/approach";
+  const CSV_URL = "https://raw.githubusercontent.com/sakuraps1134/jsfiles/main/NNR_busstop_database.csv";
+  const NO_BUS_PHRASE = "該当するバスがありません。";
+
+  const map = L.map("map", { zoomControl:true, preferCanvas:true }).setView([33.5902,130.4017], 9);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(map);
+
+  const cluster = L.markerClusterGroup({
+    chunkedLoading:true, spiderfyOnMaxZoom:true, showCoverageOnHover:false,
+    maxClusterRadius:45, disableClusteringAtZoom:18
+  });
+  map.addLayer(cluster);
+
+  const $ = id => document.getElementById(id);
+  const state = { rows:[], markers:[], visible:[], selected:null, filters:{type1:true,type3:true,community:true}, search:"" };
+  let currentRequest = 0;
+
+  function parseCSV(text) {
+    text = text.replace(/^\uFEFF/, "");
+    const rows = []; let row = [], field = "", quoted = false;
+    for (let i=0; i<text.length; i++) {
+      const c = text[i], n = text[i+1];
+      if (quoted) {
+        if (c === '"' && n === '"') { field += '"'; i++; }
+        else if (c === '"') quoted = false;
+        else field += c;
+      } else {
+        if (c === '"') quoted = true;
+        else if (c === ",") { row.push(field); field = ""; }
+        else if (c === "\n") { row.push(field); rows.push(row); row=[]; field=""; }
+        else if (c !== "\r") field += c;
+      }
+    }
+    if (field.length || row.length) { row.push(field); rows.push(row); }
+    const headers = rows.shift().map(v=>v.trim());
+    return rows.filter(r=>r.some(v=>v.trim()!=="")).map(r=>{
+      const obj={}; headers.forEach((h,i)=>obj[h] = (r[i] ?? "").trim()); return obj;
+    });
+  }
+
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function typeName(row) { return row.type === "3" ? "高速バス" : "路線バス"; }
+  function communityName(row) { return row.community_cd === "C" ? "コミュニティ専用" : "通常停留所"; }
+  function markerKind(row) { return row.community_cd === "C" ? "community" : (row.type === "3" ? "highway" : "route"); }
+  function rowSearchText(r) {
+    return [r.name,r.name_kana,r.name_en,r.address,r.code,r.raw_code,r.hyo_code,r.direction,r.district_cd].join(" ").toLocaleLowerCase();
+  }
+  function makeMarker(row) {
+    const kind = markerKind(row);
+    const icon = L.divIcon({ className:"", html:`<div class="map-marker ${kind}"></div>`, iconSize:[15,15], iconAnchor:[7,7] });
+    const marker = L.marker([Number(row.lat_hyo2),Number(row.lon_hyo2)], {icon, title:row.name});
+    marker.on("click", () => selectRow(row, true));
+    marker._busRow = row;
+    return marker;
+  }
+
+  function renderResultList(rows) {
+    const list = $("resultList");
+    $("resultCount").textContent = `${rows.length.toLocaleString("ja-JP")}件`;
+    if (!rows.length) { list.innerHTML='<div class="empty">該当する標柱がありません。</div>'; return; }
+    const show = rows.slice(0,150);
+    list.innerHTML = show.map(r => `
+      <button class="result-item ${state.selected===r?'selected':''}" data-code="${esc(r.__key)}">
+        <span class="result-pin">●</span>
+        <span class="result-main">
+          <span class="result-name">${esc(r.name)}</span>
+          <span class="result-sub">${esc(r.address)}　${esc(r.direction || "方向情報なし")}</span>
+          <span class="chips">
+            <span class="chip ${r.type==="3"?"highway":"route"}">${typeName(r)}</span>
+            ${r.community_cd==="C"?'<span class="chip community">コミュニティ</span>':''}
+            <span class="chip">標柱 ${esc(r.hyo_code)}</span>
+          </span>
+        </span>
+      </button>`).join("") + (rows.length>150?`<div class="empty">検索結果が多いため、先頭150件を表示しています。検索語を追加してください。</div>`:"");
+    list.querySelectorAll(".result-item").forEach(btn => btn.addEventListener("click",()=>{
+      const row=state.rows.find(x=>x.__key===btn.dataset.code);
+      if(row) selectRow(row,true);
+    }));
+  }
+
+  function passesFilters(r) {
+    if (r.type==="1" && !state.filters.type1) return false;
+    if (r.type==="3" && !state.filters.type3) return false;
+    if (r.community_cd==="C" && !state.filters.community) return false;
+    if (state.search && !rowSearchText(r).includes(state.search)) return false;
+    return true;
+  }
+  function updateResults() {
+    state.visible=state.rows.filter(passesFilters);
+    renderResultList(state.visible);
+    const active = state.visible;
+    cluster.clearLayers();
+    const markers=state.markers.filter(m=>active.includes(m._busRow));
+    cluster.addLayers(markers);
+  }
+
+  function addDataRow(label,value,extra="") {
+    return `<div class="data-label">${esc(label)}</div><div class="data-value ${extra}">${value}</div>`;
+  }
+  function renderDetail(row) {
+    $("detailType").textContent=typeName(row);
+    $("detailType").className=`chip ${row.type==="3"?"highway":"route"}`;
+    $("detailCommunity").textContent=communityName(row);
+    $("detailCommunity").className=`chip ${row.community_cd==="C"?"community":""}`;
+    $("detailName").textContent=row.name;
+    $("detailKana").textContent=row.name_kana || "";
+    const url=row.url ? `<a class="external" href="${esc(row.url)}" target="_blank" rel="noopener">西鉄公式ページを開く ↗</a>` : "登録なし";
+    $("detailData").innerHTML =
+      addDataRow("標柱管理番号",esc(row.code))+
+      addDataRow("バス停コード",esc(row.raw_code))+
+      addDataRow("標柱コード",esc(row.hyo_code))+
+      addDataRow("住所",esc(row.address))+
+      addDataRow("方向",esc(row.direction || "登録なし"))+
+      addDataRow("地域コード",esc(row.district_cd))+
+      addDataRow("英語名",esc(row.name_en))+
+      addDataRow("緯度・経度",`${esc(row.lat_hyo2)}, ${esc(row.lon_hyo2)}`,"coord")+
+      addDataRow("接近情報URL",url);
+  }
+
+  function showPanel() {
+    $("detailPanel").classList.add("open");
+    document.querySelectorAll(".result-item").forEach(el=>el.classList.toggle("selected",el.dataset.code===state.selected?.__key));
+  }
+  function selectRow(row, moveMap) {
+    state.selected=row;
+    renderDetail(row);
+    showPanel();
+    $("approachContent").innerHTML='<div class="loading">接近情報を取得しています…</div>';
+    $("refreshApproach").disabled=false;
+    if(moveMap) {
+      const target=state.markers.find(m=>m._busRow===row);
+      if(target) {
+        map.setView(target.getLatLng(), Math.max(map.getZoom(),17), {animate:true});
+        cluster.zoomToShowLayer(target,()=>target.openTooltip());
+      } else map.setView([Number(row.lat_hyo2),Number(row.lon_hyo2)],17);
+    }
+    fetchApproach(row);
+    renderResultList(state.visible);
+  }
+
+  function parseApproachHtml(html) {
+    const doc=new DOMParser().parseFromString(html,"text/html");
+    const cassetteNodes=[...doc.querySelectorAll(".cassette")];
+    if(cassetteNodes.length) {
+      return cassetteNodes.map(node=>{
+        const route=node.querySelector(".label .num")?.textContent?.trim() || "";
+        const kind=node.querySelector(".label li:first-child")?.textContent?.trim() || "";
+        const destination=node.querySelector("h3.station")?.textContent?.replace(/\s+/g," ").trim() || "";
+        const time=node.querySelector(".time dd")?.textContent?.replace(/\s+/g," ").trim() || "";
+        const notice=node.querySelector(".notice")?.textContent?.replace(/\s+/g," ").trim() || "";
+        const link=node.querySelector(".links a")?.href || "";
+        return {route,kind,destination,time,notice,link};
+      });
+    }
+    return [];
+  }
+
+  async function fetchApproach(row) {
+    if(!row.url) {
+      $("approachContent").innerHTML='<div class="approach-status">接近情報URLが登録されていません。</div>';
+      return;
+    }
+    if(WORKER_API.includes("YOUR-WORKER-NAME")) {
+      $("approachContent").innerHTML='<div class="error">接近情報取得の準備がまだ完了していません。index.html内のWORKER_APIに、デプロイしたWorkerのURLを設定してください。</div>';
+      return;
+    }
+    const requestId=++currentRequest;
+    $("refreshApproach").disabled=true;
+    $("approachContent").innerHTML='<div class="loading">西鉄から接近情報を取得しています…</div>';
+    try {
+      const response=await fetch(`${WORKER_API}?url=${encodeURIComponent(row.url)}`,{cache:"no-store"});
+      if(!response.ok) throw new Error(`Worker応答エラー (${response.status})`);
+      const data=await response.json();
+      if(requestId!==currentRequest || state.selected!==row) return;
+      if(data.error) throw new Error(data.error);
+      const html=data.html || "";
+      const parsedDoc = new DOMParser().parseFromString(html, "text/html");
+      const visibleText = (parsedDoc.body?.textContent || "").replace(/\\s+/g, " ").trim();
+      const noBusMatch = visibleText.match(/[（(]?バス接近案内対象の路線で[）)]?\\s*該当するバスがありません。|該当するバスがありません。/);
+      if(noBusMatch) {
+        // 西鉄ページに実際に含まれている該当メッセージをそのまま表示
+        $("approachContent").textContent=noBusMatch[0];
+      } else {
+        const buses=parseApproachHtml(html);
+        if(!buses.length) {
+          $("approachContent").textContent="廃止されたバス停か、乗車取り扱いのないバス停です。";
+        } else {
+          $("approachContent").innerHTML=buses.map(b=>`
+            <div class="bus-card">
+              <div class="bus-route">${esc(b.kind)} ${esc(b.route)}</div>
+              <div class="bus-dest">${esc(b.destination)}</div>
+              ${b.time?`<div class="bus-time">${esc(b.time)}</div>`:""}
+              ${b.notice?`<div class="bus-notice">${esc(b.notice)}</div>`:""}
+              ${b.link?`<div><a class="external" href="${esc(b.link)}" target="_blank" rel="noopener">通過時刻表 ↗</a></div>`:""}
+            </div>`).join("");
+        }
+      }
+    } catch(err) {
+      if(requestId!==currentRequest || state.selected!==row) return;
+      $("approachContent").innerHTML=`<div class="error">接近情報を取得できませんでした。<br>${esc(err.message)}<br><small>通信状況を確認して、もう一度更新してください。</small></div>`;
+    } finally {
+      if(requestId===currentRequest) $("refreshApproach").disabled=false;
+    }
+  }
+
+  $("refreshApproach").addEventListener("click",()=>{ if(state.selected) fetchApproach(state.selected); });
+  $("closeDetail").addEventListener("click",()=>{ $("detailPanel").classList.remove("open"); });
+  $("searchInput").addEventListener("input",e=>{state.search=e.target.value.trim().toLocaleLowerCase();updateResults();});
+  document.querySelectorAll(".filter").forEach(btn=>btn.addEventListener("click",()=>{
+    const key=btn.dataset.filter;
+    if(key==="all") {
+      const on=!(state.filters.type1&&state.filters.type3&&state.filters.community);
+      state.filters={type1:on,type3:on,community:on};
+      document.querySelectorAll('.filter[data-filter="type1"],.filter[data-filter="type3"],.filter[data-filter="community"]').forEach(b=>b.classList.toggle("active",on));
+      btn.classList.toggle("active",on);
+    } else {
+      state.filters[key]=!state.filters[key];
+      btn.classList.toggle("active",state.filters[key]);
+      document.querySelector('.filter[data-filter="all"]').classList.toggle("active",state.filters.type1&&state.filters.type3&&state.filters.community);
+    }
+    updateResults();
+  }));
+
+  async function init() {
+    try {
+      const response=await fetch(CSV_URL,{cache:"no-store"});
+      if(!response.ok) throw new Error(`CSVの読み込みに失敗しました (${response.status})`);
+      const text=await response.text();
+      const raw=parseCSV(text);
+      state.rows=raw.map((r,i)=>({...r,__key:`${r.code}_${r.raw_code}_${r.hyo_code}_${i}`}))
+        .filter(r=>Number.isFinite(Number(r.lat_hyo2))&&Number.isFinite(Number(r.lon_hyo2)));
+      state.markers=state.rows.map(makeMarker);
+      cluster.addLayers(state.markers);
+      $("topCount").textContent=`${state.rows.length.toLocaleString("ja-JP")}標柱`;
+      renderResultList(state.rows);
+      state.visible=state.rows;
+      const bounds=L.latLngBounds(state.rows.map(r=>[Number(r.lat_hyo2),Number(r.lon_hyo2)]));
+      if(bounds.isValid()) map.fitBounds(bounds.pad(0.04),{maxZoom:11});
+      $("resultCount").textContent=`${state.rows.length.toLocaleString("ja-JP")}件`;
+    } catch(err) {
+      $("topCount").textContent="読込エラー";
+      $("resultList").innerHTML=`<div class="empty error">${esc(err.message)}<br>CSVの公開設定とURLを確認してください。</div>`;
+    }
+  }
+  init();
+})();
+</script>
+</body>
+</html>
